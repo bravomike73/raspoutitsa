@@ -204,7 +204,7 @@ details summary { cursor: pointer; font-weight: 600; }
 </div>
 
 <script src="firebase-config.js"></script>
-<script src="reseau.js?v=202611121340"></script>
+<script src="reseau.js?v=202611291045"></script>
 <script>window.RN = window.RN || { active: false };</script>
 <script src="moteur.js?v=202611161550"></script>
 <script src="plateaux.js?v=202611121340"></script>
@@ -652,11 +652,13 @@ let saveTimer = null;
 const setSave = t => { $('#saveState').textContent = t; };
 
 // ------------------------------------------------------------ stockage
+// 29 nov. : une sauvegarde par partie wargame (rasp-arb-alpha, rasp-arb-bravo-suwalki…) ; sans partie : rasp-arb comme avant
+const arbKey = () => 'rasp-arb' + (window.RN && RN.partie ? '-' + RN.partie : '') + (R.PLATEAU === 'ukraine' ? '' : '-' + R.PLATEAU);
 async function initStore() {
   G.db = null;
   G.dl = null;
   if (!G.db) {
-    let loc = null; try { loc = JSON.parse(localStorage.getItem('rasp-arb' + (R.PLATEAU === 'ukraine' ? '' : '-' + R.PLATEAU)) || 'null'); } catch (e) {}
+    let loc = null; try { loc = JSON.parse(localStorage.getItem(arbKey()) || 'null'); } catch (e) {}
     if (loc) Object.assign(G, { state: loc.state, drafts: loc.drafts || G.drafts, excluded: loc.excluded || G.excluded, forced: loc.forced || {}, hist: loc.hist || [], seen: loc.seen || {} });
     setSave(G.state ? 'Hors ligne : partie reprise depuis ce navigateur' : 'Hors ligne : la partie est enregistrée dans ce navigateur');
     return;
@@ -671,7 +673,7 @@ async function initStore() {
 }
 async function withRetry(fn) { try { return await fn(); } catch (e) { if (e && e.code === 'unavailable') { await new Promise(r => setTimeout(r, 600 + Math.random() * 600)); return fn(); } throw e; } }
 async function saveMain() {
-  if (!G.db) { try { localStorage.setItem('rasp-arb' + (R.PLATEAU === 'ukraine' ? '' : '-' + R.PLATEAU), JSON.stringify({ state: G.state, drafts: G.drafts, excluded: G.excluded, forced: G.forced, hist: G.hist, seen: G.seen })); setSave('Enregistré dans ce navigateur · pensez à exporter la partie'); } catch (e) { setSave('Aucune sauvegarde possible ici : exportez la partie'); } return; }
+  if (!G.db) { try { localStorage.setItem(arbKey(), JSON.stringify({ state: G.state, drafts: G.drafts, excluded: G.excluded, forced: G.forced, hist: G.hist, seen: G.seen })); setSave('Enregistré dans ce navigateur · pensez à exporter la partie'); } catch (e) { setSave('Aucune sauvegarde possible ici : exportez la partie'); } return; }
   setSave('Enregistrement…');
   try { await withRetry(() => G.db.doc('partie/etat').set({ state: G.state, drafts: G.drafts, excluded: G.excluded, savedAt: new Date().toISOString() })); setSave('Partie enregistrée'); }
   catch (e) { setSave('Échec de l\'enregistrement (' + (e.code || '') + ') : exportez la partie'); }
@@ -1066,7 +1068,7 @@ function netStatus() {
     s.textContent = m ? `✔ Reçu à ${hhmm(m.at)}` : '… en attente'; s.style.color = m ? 'var(--ok)' : '';
     if (b && !armed && m) refuseUI(b, c, T, 'orders'); else if (b) b.replaceChildren();
   }
-  $('#brandSub').textContent = `poste de l'arbitre · ${NET.conn ? 'connecté' : 'connexion perdue'}`;
+  $('#brandSub').textContent = `poste de l'arbitre${RN.partie ? ' · Wargame ' + RN.nomPartie(RN.partie) : ''} · ${NET.conn ? 'connecté' : 'connexion perdue'}`;
 }
 // le CR complet (texte + bloc de mise à jour) part tel quel, chaque camp ne reçoit que le sien
 async function netPublish(rec) {
@@ -1102,16 +1104,25 @@ $('#netReset').addEventListener('click', async () => {
 });
 function netLogin() {
   return new Promise(ok => {
-    const pwd = el('input', { type: 'password', placeholder: 'Mot de passe arbitre', style: 'width:100%;margin:10px 0' }), err = el('div', { class: 'small', style: 'color:var(--bad)' });
-    const go = async () => { err.textContent = 'Connexion…'; try { await RN.login('A', pwd.value); box.remove(); ok(); } catch (e) { err.textContent = 'Connexion refusée : vérifiez le mot de passe et la connexion Internet.'; } };
-    const box = el('div', { style: 'position:fixed;inset:0;background:var(--bg,#fff);display:grid;place-items:center;z-index:50;padding:16px' }, el('div', { class: 'panel stack', style: 'max-width:360px;width:100%' }, el('h2', { text: 'Connexion de l\'arbitre' }), pwd, el('button', { class: 'btn', text: 'Se connecter', onclick: go }), err));
-    pwd.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-    document.body.append(box);
+    const st = 'width:100%;margin:6px 0;box-sizing:border-box';
+    const idf = el('input', { type: 'text', placeholder: 'Identifiant (ex. ArbitreAlpha)', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', style: st });
+    const pwd = el('input', { type: 'password', placeholder: 'Mot de passe', autocomplete: 'current-password', style: st }), err = el('div', { class: 'small', style: 'color:var(--bad)' });
+    const go = async () => {
+      const w = RN.parseId(idf.value);
+      if (!w) { err.textContent = 'Identifiant inconnu : ArbitreAlpha, ArbitreBravo, ArbitreCharlie, ArbitreDelta ou ArbitreEcho.'; return; }
+      if (w.role !== 'A') { err.textContent = 'Cet identifiant est celui d\'un camp : ouvrez la page des joueurs, ou saisissez l\'identifiant d\'arbitre (ArbitreAlpha…).'; return; }
+      err.textContent = 'Connexion…'; try { await RN.login(idf.value, pwd.value); box.remove(); ok(); } catch (e) { err.textContent = 'Connexion refusée : vérifiez l\'identifiant, le mot de passe et la connexion Internet.'; } };
+    const box = el('div', { style: 'position:fixed;inset:0;background:var(--bg,#fff);display:grid;place-items:center;z-index:50;padding:16px' }, el('div', { class: 'panel stack', style: 'max-width:360px;width:100%' }, el('h2', { text: 'Connexion de l\'arbitre' }), el('p', { class: 'small', text: 'Saisissez l\'identifiant d\'arbitre de votre partie (ArbitreAlpha à ArbitreEcho) et son mot de passe.' }), idf, pwd, el('button', { class: 'btn', text: 'Se connecter', onclick: go }), err));
+    for (const i of [idf, pwd]) i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    document.body.append(box); idf.focus();
   });
 }
-async function netBoot() {
+// connexion avant la lecture de la sauvegarde locale, qui dépend de la partie
+async function netAuth() {
   let role = null; try { role = await RN.init(); } catch (e) {}
   if (role !== 'A') { if (role) { try { await RN.logout(); } catch (e) {} } await netLogin(); }
+}
+async function netBoot() {
   $('#netPanel').hidden = false;
   let ses = null; try { ses = await RN.get('session'); } catch (e) {}
   const sp = ses == null ? null : sesPlateau(ses);
@@ -1131,6 +1142,7 @@ async function netBoot() {
   if (R.SUW) { $('#brandPlateau').textContent = 'Plateau Suwałki'; document.title = 'Raspoutitsa Arbitrage · Suwałki'; }
   if (R.FOC) { $('#brandPlateau').textContent = 'Porte de Focșani'; document.title = 'Raspoutitsa Arbitrage · Focșani'; }
   buildOrderPanels(); renderAll();
+  if (RN.active) { await netAuth(); if (RN.partie) document.title += ' · Wargame ' + RN.nomPartie(RN.partie); }
   await initStore();
   buildOrderPanels(); computePreview(); renderAll();
   if (RN.active) await netBoot();

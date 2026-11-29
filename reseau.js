@@ -20,12 +20,16 @@
   // mode duel (joueur.html?mode=duel) : 9 nov. : connexion anonyme et salles avec code ; chaque partie sous duel/<code>/
   const MODE = (() => { try { return new URLSearchParams(location.search).get('mode') === 'duel' ? 'duel' : 'wargame'; } catch (e) { return 'wargame'; } })();
   let PFX = '';
-  const EMAIL = { B: 'bleu@raspoutitsa.example', R: 'rouge@raspoutitsa.example', A: 'arbitre@raspoutitsa.example' };
-  const roleOf = mail => Object.keys(EMAIL).find(k => EMAIL[k] === mail) || null;
+  // 29 nov. : cinq parties wargame en même temps (Alpha à Echo). L'identifiant (BleuAlpha, RougeBravo, ArbitreEcho…)
+  // donne le camp et la partie ; compte bleualpha@raspoutitsa.example, données sous wargame/alpha/.
+  const PARTIES = ['alpha', 'bravo', 'charlie', 'delta', 'echo'];
+  const ROLEW = { bleu: 'B', rouge: 'R', arbitre: 'A' };
+  const parseId = id => { const m = String(id || '').trim().toLowerCase().replace(/@raspoutitsa\.example$/, '').replace(/[\s_.-]/g, '').match(/^(bleu|rouge|arbitre)(alpha|bravo|charlie|delta|echo)$/); return m ? { role: ROLEW[m[1]], partie: m[2], mail: m[1] + m[2] + '@raspoutitsa.example' } : null; };
+  const setPartie = p => { RN.partie = p || null; PFX = p ? 'wargame/' + p + '/' : ''; };
   const timeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('délai dépassé'), { code: 'TIMEOUT' })), ms))]);
   const denied = e => /PERMISSION_DENIED|permission/i.test(String((e && (e.code || e.message)) || ''));
   const tid = t => 'T' + String(t).padStart(2, '0');
-  const RN = { active: false, role: null, timeout, denied, tid, mode: MODE, uid: null, room: null };
+  const RN = { active: false, role: null, timeout, denied, tid, mode: MODE, uid: null, room: null, partie: null, PARTIES, parseId, nomPartie: p => p ? p[0].toUpperCase() + p.slice(1) : '' };
   window.RN = RN;
   let B = window.RN_BACKEND || null;   // moteur de test éventuel
   if (!B) {
@@ -44,12 +48,13 @@
     };
   }
   RN.active = true;
-  RN.init = async () => { const m = await B.init(); if (m && m.startsWith('anon:')) { RN.uid = m.slice(5); RN.role = null; return null; } RN.role = m ? roleOf(m) : null; return RN.role; };
+  RN.init = async () => { const m = await B.init(); if (m && m.startsWith('anon:')) { RN.uid = m.slice(5); RN.role = null; return null; } const w = m ? parseId(m) : null; RN.role = w ? w.role : null; setPartie(w && w.partie); return RN.role; };
   // duel : identifiant anonyme de l'appareil (gardé d'une visite à l'autre), puis salle
   RN.anon = async () => { if (!RN.uid) RN.uid = await B.anon(); return RN.uid; };
   RN.setRoom = code => { RN.room = code || null; PFX = code ? 'duel/' + code + '/' : ''; };
-  RN.login = async (role, pwd) => { await B.login(EMAIL[role], pwd); RN.role = role; return role; };
-  RN.logout = async () => { await B.logout(); RN.role = null; };
+  // wargame : connexion par identifiant (BleuAlpha…) ; renvoie le rôle (B, R ou A)
+  RN.login = async (id, pwd) => { const w = parseId(id); if (!w) throw Object.assign(new Error('identifiant inconnu'), { code: 'BAD_ID' }); await B.login(w.mail, pwd); RN.role = w.role; setPartie(w.partie); return w.role; };
+  RN.logout = async () => { await B.logout(); RN.role = null; if (MODE === 'wargame') setPartie(null); };
   const P = p => PFX + p;
   RN.set = (p, v) => B.set(P(p), v);
   RN.update = u => { const o = {}; for (const k of Object.keys(u)) o[P(k)] = u[k]; return B.update(o); };

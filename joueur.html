@@ -467,7 +467,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   };
 })();
 </script>
-<script src="reseau.js?v=202611121420"></script>
+<script src="reseau.js?v=202611291045"></script>
 <script>window.RN = window.RN || { active: false }; if (window.RASP_SOLO && RN.active) RN.mode = 'solo';</script>
 <script src="bots.js?v=202611131300"></script>
 <script src="moteur.js?v=202611161550"></script>
@@ -1958,7 +1958,7 @@ function refresh() {
 }
 // ------------------------------------------------------------------ échanges automatiques avec l'arbitre (Firebase)
 const NET = { camp: null, conn: false, crs: {}, session: undefined };
-const netLabel = () => { const n = $('#netState'); if (n && RN.mode === 'solo') { n.textContent = soloLabel(); n.style.color = 'var(--ok)'; return; } if (n) { n.textContent = (RN.mode === 'duel' ? `Duel ${RN.room || ''}${DU.membres && !(DU.membres.B && DU.membres.R) ? ' · adversaire attendu' : ''} · ` : '') + (NET.conn ? '● Connecté' : '● Connexion perdue'); n.style.color = NET.conn ? 'var(--ok)' : 'var(--err)'; } };
+const netLabel = () => { const n = $('#netState'); if (n && RN.mode === 'solo') { n.textContent = soloLabel(); n.style.color = 'var(--ok)'; return; } if (n) { n.textContent = (RN.mode === 'duel' ? `Duel ${RN.room || ''}${DU.membres && !(DU.membres.B && DU.membres.R) ? ' · adversaire attendu' : ''} · ` : RN.partie ? `Wargame ${RN.nomPartie(RN.partie)} · ` : '') + (NET.conn ? '● Connecté' : '● Connexion perdue'); n.style.color = NET.conn ? 'var(--ok)' : 'var(--err)'; } };
 // envoi d'un message : renvoie false si rien n'est parti ; le message reste alors à l'écran pour le secours
 async function netSend(kind, turn, text) {
   const fail = why => { showMsg('Message non envoyé', `${why} Rétablissez la connexion puis cliquez à nouveau, ou copiez ce message pour l'arbitre.`, text); return false; };
@@ -2305,21 +2305,34 @@ function netWatch() {
   RN.on('refus/' + NET.camp, netRefus, () => {});
 }
 function netEnter(camp) {
-  NET.camp = camp; STORE = (RN.mode === 'solo' ? 'rasp-joueur-solo-v1-' : RN.mode === 'duel' ? 'rasp-joueur-duel-v1-' + RN.room + '-' : 'rasp-joueur-v1-') + camp + PSFX;
+  NET.camp = camp; STORE = (RN.mode === 'solo' ? 'rasp-joueur-solo-v1-' : RN.mode === 'duel' ? 'rasp-joueur-duel-v1-' + RN.room + '-' : 'rasp-joueur-v1-' + (RN.partie ? RN.partie + '-' : '')) + camp + PSFX;
   S = load(); if (S && S.camp === camp) start(); else begin(camp);
   netWatch();
   if (RN.mode === 'duel') duelStart();
   if (RN.mode === 'solo') soloStart();
 }
 function netLogin(msg) {
+  // 29 nov. : wargame à cinq parties : identifiant (BleuAlpha, RougeBravo…) et mot de passe ; l'identifiant donne le camp et la partie
   document.documentElement.classList.add('noGame');
   document.body.className = ''; const st = $('#stage'); st.replaceChildren();
-  const pwd = el('input', { type: 'password', placeholder: 'Mot de passe du camp', style: 'width:100%;padding:10px;margin:8px 0;box-sizing:border-box' });
+  const css = 'width:100%;padding:10px;margin:6px 0;box-sizing:border-box';
+  const ex = WANT_CAMP === 'R' ? 'RougeAlpha' : 'BleuAlpha';
+  const idf = el('input', { type: 'text', placeholder: `Identifiant (ex. ${ex})`, autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', style: css });
+  const pwd = el('input', { type: 'password', placeholder: 'Mot de passe', autocomplete: 'current-password', style: css });
   const err = el('div', { class: 'small', style: 'color:var(--err)', text: msg || '' });
-  const go = async camp => { err.textContent = 'Connexion…'; try { await RN.login(camp, pwd.value); err.textContent = ''; netEnter(camp); } catch (e) { err.textContent = 'Connexion refusée : vérifiez le camp et le mot de passe, ainsi que la connexion Internet.'; } };
-  st.append(el('div', { class: 'welcome' }, el('h2', { text: RN.mode === 'duel' ? 'Connexion au duel' : 'Connexion du CMI' }), el('p', { text: RN.mode === 'duel' ? (WANT_CAMP ? 'Mode duel, sans arbitre humain : saisissez le mot de passe duel de votre camp.' : 'Mode duel, sans arbitre humain : saisissez le mot de passe duel de votre camp, puis choisissez ce camp.') : (WANT_CAMP ? 'Saisissez le mot de passe de votre camp.' : 'Saisissez le mot de passe de votre camp, puis choisissez ce camp.') }), pwd,
-    el('div', { class: 'campPick' }, WANT_CAMP === 'R' ? null : el('button', { class: 'B', onclick: () => go('B') }, WANT_CAMP ? 'Se connecter : Bleus' : 'Bleus'), WANT_CAMP === 'B' ? null : el('button', { class: 'R', onclick: () => go('R') }, WANT_CAMP ? 'Se connecter : Rouges' : 'Rouges')), err,
-    WANT_CAMP ? el('p', { class: 'small' }, el('a', { href: 'index.html' + (RN.mode === 'duel' ? '#duel' : '#wargame') }, '‹ Changer de mode ou de camp')) : null));
+  const go = async () => {
+    const w = RN.parseId(idf.value);
+    if (!w) { err.textContent = `Identifiant inconnu : camp (Bleu ou Rouge) suivi de la partie (Alpha, Bravo, Charlie, Delta ou Echo), par exemple ${ex}.`; return; }
+    if (w.role === 'A') { err.textContent = "Identifiant d'arbitre : ouvrez le poste de l'arbitre depuis l'accueil."; return; }
+    if (WANT_CAMP && w.role !== WANT_CAMP) { err.textContent = `Cet identifiant est celui des ${w.role === 'B' ? 'Bleus' : 'Rouges'} : saisissez celui des ${WANT_CAMP === 'B' ? 'Bleus' : 'Rouges'}, ou changez de camp depuis l'accueil.`; return; }
+    err.textContent = 'Connexion…';
+    try { const role = await RN.login(idf.value, pwd.value); err.textContent = ''; netEnter(role); }
+    catch (e) { err.textContent = "Connexion refusée : vérifiez l'identifiant, le mot de passe et la connexion Internet."; } };
+  for (const i of [idf, pwd]) i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  st.append(el('div', { class: 'welcome' }, el('h2', { text: 'Connexion du CMI' }), el('p', { text: `Saisissez l'identifiant de votre camp dans votre partie (par exemple ${ex}) et son mot de passe.` }), idf, pwd,
+    el('div', { class: 'campPick' }, el('button', { class: WANT_CAMP === 'R' ? 'R' : 'B', onclick: go }, 'Se connecter')), err,
+    el('p', { class: 'small' }, el('a', { href: 'index.html#wargame' }, '‹ Changer de mode ou de camp'))));
+  idf.focus();
 }
 // 8 nov. : camp choisi sur la page d'accueil (joueur.html?camp=B ou R)
 const WANT_CAMP = (() => { try { const c = new URLSearchParams(location.search).get('camp'); return c === 'B' || c === 'R' ? c : null; } catch (e) { return null; } })();
