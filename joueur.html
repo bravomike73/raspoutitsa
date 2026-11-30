@@ -1840,8 +1840,10 @@ function ask(title, body, yes) { $('#askTitle').textContent = title; $('#askBody
 $('#btnExport').onclick = () => {
   if (!S) return;
   const solo = RN.active && RN.mode === 'solo' && window.RASP_SOLO_DUMP ? window.RASP_SOLO_DUMP() : null;   // 10 nov. : partie solo complète (arbitrage compris), de quoi reprendre la partie et produire une 3A
-  const txt = JSON.stringify(solo ? { app: 'raspoutitsa-joueur', S, solo } : { app: 'raspoutitsa-joueur', S }, null, 1);
-  const a = el('a', { href: URL.createObjectURL(new Blob([txt], { type: 'application/json' })), download: `raspoutitsa-${solo ? 'solo-' : ''}${S.camp === 'B' ? 'bleu' : 'rouge'}-tour${S.turn}.json` }); document.body.append(a); a.click(); a.remove();
+  // 30 nov. : duel terminé : le fichier emporte aussi la partie complète tenue par l'arbitrage automatique (pour la 3A) ; jamais en cours de partie, pour ne pas livrer la position adverse
+  const duel = !solo && RN.active && RN.mode === 'duel' && DU.sv && DU.sv.state && DU.sv.state.ended && Array.isArray(DU.sv.hist) ? { room: RN.room || null, arbitre: { sauvegarde: DU.sv } } : null;
+  const txt = JSON.stringify(solo ? { app: 'raspoutitsa-joueur', S, solo } : duel ? { app: 'raspoutitsa-joueur', S, duel } : { app: 'raspoutitsa-joueur', S }, null, 1);
+  const a = el('a', { href: URL.createObjectURL(new Blob([txt], { type: 'application/json' })), download: `raspoutitsa-${solo ? 'solo-' : duel ? 'duel-' : ''}${S.camp === 'B' ? 'bleu' : 'rouge'}-tour${S.turn}.json` }); document.body.append(a); a.click(); a.remove();
 };
 $('#btnImport').onclick = () => $('#fileIn').click();
 $('#fileIn').onchange = async e => {
