@@ -159,6 +159,7 @@ const MINOR_RANGE = 3;               // flux mineur : au plus 3 corridors entre 
 // points perdus par un grand pion touché : [PC ou BSC en %, DIV+ en points]
 const BIG_LOSS = { 'Frappe drone': [30, 30], 'Frappe en profondeur': [20, 20], 'Sabotage': [30, 30], 'Bombardement': [30, 30], 'Maquis de partisans': [40, 40], 'Intox L2I': [20, 20], 'Évasion': [20, 20], 'Risque': [30, 30], 'Assaut de la BP': [50, 50], 'Bombardement naval': [30, 30], 'Raid amphibie': [40, 40] };   // Assaut de la BP (7 nov.) : −50, sans réduction par la fortification   // pertes PC/BSC (%) et DIV+ (points) — règles du 6 nov. ; une salve de Frappe en profondeur cumule ses tirs
 const CB_RATE = 80;                  // contre-batterie : neutralise sur 3 à 0
+const EVA_RAID_MIN = 10, EVA_RAID_GARDE = 10, EVA_RAID_FM = 1, EVA_RAID_TURNS = 2;   // 11 déc. (Ben) : Raid aéro / Commando marine réussi sur le POW ENI : évasion immédiate s'il y a au moins 10 prisonniers ; −10 % par pion en Garde POW ENI ; +1 FM aux divisions du raideur pendant 2 tours
 const EVA_RATE = 3;                  // évasion : chaque pion ou corridor touché sur 1, 2 ou 3
 const BIGMOVE = { 'Bascule de PC': 'PC', 'Bascule BSC': 'BSC', 'Mouvement de la DIV': 'DIV+' };
 const FORT_CARDS = ['Frappe drone', 'Frappe en profondeur', 'SEAD', 'Bombardement', 'Out of contact Attack', 'Bombardement naval'];
@@ -1052,6 +1053,38 @@ function resolveTurn(st0, ordersText, excluded, forced) {
   for (const x of (st.bpFM || []).filter(x => x.t === T)) { FUS.forEach(f => { bonus[x.camp][f].fm -= BP_FM; bonus[x.camp][f].src.push(`Assaut de la BP −${BP_FM} FM`); });
     rep[x.camp].own.push(`Contrecoup de l'Assaut de la BP : nos ${NDIV} divisions perdent ${BP_FM} FM pendant ce tour.`); J(`  ${CAMP[x.camp]} : contrecoup de l'Assaut de la BP, −${BP_FM} FM à chaque division ce tour`); }
   if (st.bpFM) st.bpFM = st.bpFM.filter(x => x.t > T);
+  for (const x of (st.evaFM || []).filter(x => x.t === T)) { FUS.forEach(f => { bonus[x.camp][f].fm += EVA_RAID_FM; bonus[x.camp][f].src.push(`Prisonniers libérés +${EVA_RAID_FM} FM (tour ${x.k}/${EVA_RAID_TURNS})`); });
+    rep[x.camp].own.push(`Nos soldats libérés du camp ENI racontent leur évasion : nos ${NDIV} divisions gagnent ${EVA_RAID_FM} FM pendant ce tour (tour ${x.k}/${EVA_RAID_TURNS}).`); J(`  ${CAMP[x.camp]} : prisonniers libérés, +${EVA_RAID_FM} FM à chaque division ce tour (${x.k}/${EVA_RAID_TURNS})`); }
+  if (st.evaFM) st.evaFM = st.evaFM.filter(x => x.t > T);
+  out.evasion = []; const evaded = {}; const evaQueue = [];
+  // évasion de prisonniers (garde de fin de tour, ou raid ENI réussi sur le camp : 11 déc.) ; c = camp qui gardait les prisonniers
+  const evasion = (c, raid, gap, d) => {
+    evaded[c] = true;
+    const pw = big(st, c, 'POW'); const reg = zoneOfSlot(pw.slot).region; const regs = [reg, ...adjacent(c, reg)];
+    // chaque pion (sauf le POW) et chaque corridor de ces régions est touché sur 1, 2 ou 3
+    const ev = { c, regs, pow: pw.slot, gap, d, raid: raid || null, rolls: [] }; const lines = [];
+    const items = [];
+    for (const r of regs) for (const u of unitsInZone(st, c, { region: r }, T, false)) if (u.type !== 'POW') items.push({ u });
+    for (const [code, [a, b]] of Object.entries(COR[c])) if (regs.includes(a) || regs.includes(b)) items.push({ cor: code });
+    for (const it of items) {
+      const nm = it.u ? `${it.u.type} (${it.u.slot})` : `corridor ${it.cor}`;
+      const kk = `${T}|EVA|${c}|${it.u ? it.u.slot : it.cor}`; const w = `Évasion ${ADJF[c]} · ${nm}`; const y = D(kk, w);
+      out.dice.push({ who: w, d: y.d, k: kk, nat: y.nat, forced: y.forced, camp: c, rule: 'touché sur 1, 2 ou 3', eva: 1 });
+      const hit = y.d <= EVA_RATE; let res = 'épargné';
+      if (hit && it.u) { const l = neutralize(it.u, EN[c], null, 'Évasion'); res = GAUGED.includes(it.u.type) ? it.u.lastLoss : `neutralisé jusqu'à la fin du tour ${it.u.neut}`; lines.push(`notre ${it.u.type} de ${it.u.slot} ${GAUGED.includes(it.u.type) ? 'est touché (' + it.u.lastLoss + ')' : 'est neutralisé jusqu\'à la fin du tour ' + it.u.neut}`); }
+      if (hit && it.cor) { st.cut[it.cor] = Math.max(st.cut[it.cor] ?? -1, T + 4); res = `coupé jusqu'à la fin du tour ${T + 4}`; RD(`Poser un marqueur de neutralisation sur le corridor ${it.cor} — retrait à la fin du tour ${T + 4}`); lines.push(`le corridor ${it.cor} est coupé jusqu'à la fin du tour ${T + 4}`); }
+      ev.rolls.push({ what: nm, slot: it.u ? it.u.slot : null, cor: it.cor || null, type: it.u ? it.u.type : null, d: y.d, k: kk, forced: y.forced, hit, res });
+    }
+    const p0 = st.pow[c]; st.pow[c] = Math.floor(st.pow[c] / 2); ev.powFrom = p0; ev.powTo = st.pow[c];
+    out.evasion.push(ev);
+    const nHit = ev.rolls.filter(r => r.hit).length;
+    J(`  ${CAMP[c]} : ${raid ? `${raid} ENI réussi sur le camp` : `écart ${gap}, dé ${dTxt(d)}`} → ÉVASION autour de ${reg} : ${nHit} élément${nHit > 1 ? 's' : ''} touché${nHit > 1 ? 's' : ''} sur ${ev.rolls.length} (${ev.rolls.map(r => `${r.what} ${dTxt(r.d)}${r.hit ? ' ✗' : ''}`).join(', ')}) · jauge POW ${st.pow[c]}`);
+    RD(`Évasion au POW ${ADJ[c]}${raid ? ` (${raid} ${ADJ[EN[c]]})` : ''} (${regs.join(', ')}) : ${nHit ? nHit + ' élément' + (nHit > 1 ? 's' : '') + ' touché' + (nHit > 1 ? 's' : '') + ' (voir la fenêtre des dés d\'évasion)' : 'aucun élément touché'} · jauge POW ${ADJF[c]} ${st.pow[c]}`);
+    const cons = `${lines.length ? 'Conséquences : ' + lines.join(' ; ') + '.' : 'Aucun de nos éléments n\'a été touché.'} La jauge POW retombe à ${st.pow[c]}.`;
+    if (raid) rep[c].enemy.push(`ÉVASION DE PRISONNIERS : un ${raid} ENI a libéré les prisonniers ENI que nous gardions au camp de ${reg} ; ils ont semé le désordre dans les régions ${regs.join(', ')}. ${cons}`);
+    else rep[c].enemy.unshift(`ÉVASION DE PRISONNIERS : les prisonniers ENI que nous gardions se sont évadés du camp de ${reg} et ont semé le désordre dans les régions ${regs.join(', ')}. ${cons}`);
+    // 10 nov. : le camp adverse n'est pas prévenu des dégâts de l'évasion (seul le camp qui gardait les prisonniers les apprend) ; après un raid, il sait seulement que les prisonniers sont libérés
+  };
   for (const [ph, sub] of PH_STEPS) {
     const batch = due.filter(p => CARDS[p.card].ph === ph && (!sub || (sub === 1) === PRE_STRIKE.includes(p.card)));
     if (!batch.length) continue;
@@ -1144,9 +1177,14 @@ function resolveTurn(st0, ordersText, excluded, forced) {
         const from = zoneOfSlot(big(st, c, 'DIV+').slot).region; const k = distance(c, from, ACCESS_ALL[c][p.target.fus]);
         dg = { n: k, list: k ? [`${k} région${k > 1 ? 's' : ''} à traverser`] : [] }; rate = 100 - 30 * k;
       }
+      let gardeTxt = '';
+      if ((p.card === 'Raid aéro' || p.card === 'Commando marine') && p.target && p.target.slot) {   // 11 déc. : raid sur le camp de prisonniers ENI, −10 % par pion en Garde POW ENI
+        const tu = unitAt(st, p.target.slot);
+        if (tu && tu.camp === EN[c] && tu.type === 'POW') { const ng = snap.filter(u => u.camp === EN[c] && !u.dead && u.slot === 'Garde POW').length; if (ng) { rate -= EVA_RAID_GARDE * ng; gardeTxt = `, garde POW −${EVA_RAID_GARDE * ng}`; } }
+      }
       const r = roll(p, rate);
       const w = wear(c, p.card);
-      J(`  ${CAMP[c]} : ${head(p, rate, r)}  [base ${C.base}${dg.n ? ', dangers ' + dg.list.join('/') : ''}${w ? ', usure −' + w : ''}]`);
+      J(`  ${CAMP[c]} : ${head(p, rate, r)}  [base ${C.base}${dg.n ? ', dangers ' + dg.list.join('/') : ''}${w ? ', usure −' + w : ''}${gardeTxt}]`);
       ownLine.push(`${p.card}${onTxt(p)} (jouée au tour ${p.played})`);
       const rp = [];
       if (!r.ok && !['Bascule de PC', 'Bascule BSC', 'Mouvement de la DIV', 'Transfert à la justice', 'Engagement de la DIV'].includes(p.card)) risk(p, rp);   // Assaut de la BP : l'échec coûte aussi un cran AAE (cartes du 7 nov. midi)
@@ -1183,6 +1221,16 @@ function resolveTurn(st0, ordersText, excluded, forced) {
               let hit = true; if (st.fort.includes(pw.slot)) { const fr = fortRoll(p, pw); hit = fr.hit; eff.push(`POW fortifié : ${hit ? 'action a cependant réussi' : 'l\'action n\'a pas obtenu les effets escomptés'}`); }
               if (hit) { eff.push(neutralize(pw, c, notes, p.card)); enEff.push(`Le camp de prisonniers (${pw.slot}) a été frappé et neutralisé jusqu'à la fin du tour ${pw.neut}.`); }
             } else eff.push('emplacement vide : aucun effet');
+          } else if ((p.card === 'Raid aéro' || p.card === 'Commando marine') && u.type === 'POW') {   // 11 déc. (Ben) : le raid libère les prisonniers
+            let hit = true; if (st.fort.includes(u.slot)) { const fr = fortRoll(p, u); hit = fr.hit; eff.push(`POW fortifié : ${hit ? 'action a cependant réussi' : 'l\'action n\'a pas obtenu les effets escomptés'}`); }
+            if (hit && st.pow[en] < EVA_RAID_MIN) { eff.push(`camp de prisonniers ENI de ${u.slot} atteint, mais trop peu de prisonniers y étaient détenus, pas d'évasion`); enEff.push(`Le camp de prisonniers (${u.slot}) a été atteint, mais trop peu de prisonniers y étaient détenus pour une évasion.`); }
+            else if (hit) {
+              evaQueue.push({ c: en, card: p.card });
+              FUS.forEach(f => { bonus[c][f].fm += EVA_RAID_FM; bonus[c][f].src.push(`Prisonniers libérés +${EVA_RAID_FM} FM (tour 1/${EVA_RAID_TURNS})`); });
+              for (let k = 2; k <= EVA_RAID_TURNS; k++) st.evaFM = (st.evaFM || []).concat([{ camp: c, t: T + k - 1, k }]);
+              eff.push(`prisonniers libérés, évasion du camp ENI de ${u.slot} ; nos ${NDIV} divisions gagnent ${EVA_RAID_FM} FM pendant ${EVA_RAID_TURNS} tours`);
+              RD(`+${EVA_RAID_FM} FM aux divisions ${ADJF[c]}s pendant ${EVA_RAID_TURNS} tours (tours ${T} à ${T + EVA_RAID_TURNS - 1}) : prisonniers libérés`);
+            }
           } else if ((p.card === 'Raid aéro' || p.card === 'Commando marine') && BIG.includes(u.type)) eff.push(`${u.type} : un grand pion, ${p.card === 'Raid aéro' ? 'le raid' : 'le commando'} n'a aucun effet`);
           else {
             let hit = true, half = false;
@@ -1327,6 +1375,7 @@ function resolveTurn(st0, ordersText, excluded, forced) {
         else rep[en].enemy.push(`Action de l'ennemi dans notre AOR : ${p.card}${onTxt(p)}.` + (enEff.length ? ' ' + enEff.join(' ') : ''));
       } else if (enEff.length) { const t = enEff.join(' '); rep[en].enemy.push('Suite à action non identifiée de l\'ENI, ' + t.charAt(0).toLowerCase() + t.slice(1)); }
     }
+    while (evaQueue.length) { const q = evaQueue.shift(); if (!evaded[q.c]) evasion(q.c, q.card); }   // 11 déc. : évasion déclenchée par un raid ENI réussi sur le POW
     runCB();
   }
 
@@ -1433,36 +1482,14 @@ function resolveTurn(st0, ordersText, excluded, forced) {
   }
   // garde des prisonniers
   J('— Garde des prisonniers');
-  out.evasion = [];
   for (const c of ['B', 'R']) {
+    if (evaded[c]) { J(`  ${CAMP[c]} : prisonniers déjà évadés ce tour (raid ENI) : pas de jet`); continue; }
     const guards = 1 + unitsOf(st, c).filter(u => u.slot === 'Garde POW').length;
     const gap = st.pow[c] - 5 * guards;
     if (gap <= 0) { J(`  ${CAMP[c]} : jauge ${st.pow[c]}, ${guards} garde${guards > 1 ? 's' : ''} : pas de jet`); continue; }
     const k = `${T}|POW|${c}`; const who = `Garde POW ${ADJF[c]} (écart ${gap})`; const x = D(k, who); const d = x.d; out.dice.push({ who, d, k, nat: x.nat, forced: x.forced, camp: c, rule: `évasion si dé < ${gap}` });
-    if (d < gap) {
-      const pw = big(st, c, 'POW'); const reg = zoneOfSlot(pw.slot).region; const regs = [reg, ...adjacent(c, reg)];
-      // chaque pion (sauf le POW) et chaque corridor de ces régions est touché sur 1, 2 ou 3
-      const ev = { c, regs, pow: pw.slot, gap, d, rolls: [] }; const lines = [];
-      const items = [];
-      for (const r of regs) for (const u of unitsInZone(st, c, { region: r }, T, false)) if (u.type !== 'POW') items.push({ u });
-      for (const [code, [a, b]] of Object.entries(COR[c])) if (regs.includes(a) || regs.includes(b)) items.push({ cor: code });
-      for (const it of items) {
-        const nm = it.u ? `${it.u.type} (${it.u.slot})` : `corridor ${it.cor}`;
-        const kk = `${T}|EVA|${c}|${it.u ? it.u.slot : it.cor}`; const w = `Évasion ${ADJF[c]} · ${nm}`; const y = D(kk, w);
-        out.dice.push({ who: w, d: y.d, k: kk, nat: y.nat, forced: y.forced, camp: c, rule: 'touché sur 1, 2 ou 3', eva: 1 });
-        const hit = y.d <= EVA_RATE; let res = 'épargné';
-        if (hit && it.u) { const l = neutralize(it.u, EN[c], null, 'Évasion'); res = GAUGED.includes(it.u.type) ? it.u.lastLoss : `neutralisé jusqu'à la fin du tour ${it.u.neut}`; lines.push(`notre ${it.u.type} de ${it.u.slot} ${GAUGED.includes(it.u.type) ? 'est touché (' + it.u.lastLoss + ')' : 'est neutralisé jusqu\'à la fin du tour ' + it.u.neut}`); }
-        if (hit && it.cor) { st.cut[it.cor] = Math.max(st.cut[it.cor] ?? -1, T + 4); res = `coupé jusqu'à la fin du tour ${T + 4}`; RD(`Poser un marqueur de neutralisation sur le corridor ${it.cor} — retrait à la fin du tour ${T + 4}`); lines.push(`le corridor ${it.cor} est coupé jusqu'à la fin du tour ${T + 4}`); }
-        ev.rolls.push({ what: nm, slot: it.u ? it.u.slot : null, cor: it.cor || null, type: it.u ? it.u.type : null, d: y.d, k: kk, forced: y.forced, hit, res });
-      }
-      const p0 = st.pow[c]; st.pow[c] = Math.floor(st.pow[c] / 2); ev.powFrom = p0; ev.powTo = st.pow[c];
-      out.evasion.push(ev);
-      const nHit = ev.rolls.filter(r => r.hit).length;
-      J(`  ${CAMP[c]} : écart ${gap}, dé ${dTxt(d)} → ÉVASION autour de ${reg} : ${nHit} élément${nHit > 1 ? 's' : ''} touché${nHit > 1 ? 's' : ''} sur ${ev.rolls.length} (${ev.rolls.map(r => `${r.what} ${dTxt(r.d)}${r.hit ? ' ✗' : ''}`).join(', ')}) · jauge POW ${st.pow[c]}`);
-      RD(`Évasion au POW ${ADJ[c]} (${regs.join(', ')}) : ${nHit ? nHit + ' élément' + (nHit > 1 ? 's' : '') + ' touché' + (nHit > 1 ? 's' : '') + ' (voir la fenêtre des dés d\'évasion)' : 'aucun élément touché'} · jauge POW ${ADJF[c]} ${st.pow[c]}`);
-      rep[c].enemy.unshift(`ÉVASION DE PRISONNIERS : les prisonniers ENI que nous gardions se sont évadés du camp de ${reg} et ont semé le désordre dans les régions ${regs.join(', ')}. ${lines.length ? 'Conséquences : ' + lines.join(' ; ') + '.' : 'Aucun de nos éléments n\'a été touché.'} La jauge POW retombe à ${st.pow[c]}.`);
-      // 10 nov. : le camp adverse n'est pas prévenu de l'évasion (seul le camp qui gardait les prisonniers l'apprend)
-    } else J(`  ${CAMP[c]} : écart ${gap}, dé ${dTxt(d)} → pas d'évasion`);
+    if (d < gap) evasion(c, null, gap, d);
+    else J(`  ${CAMP[c]} : écart ${gap}, dé ${dTxt(d)} → pas d'évasion`);
   }
   // usure du tour : les jauges descendent maintenant
   wearRD.forEach(RD);
