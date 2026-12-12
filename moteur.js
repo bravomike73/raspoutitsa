@@ -74,7 +74,7 @@ const ACCESS_COR = FOC ? { B: Object.fromEntries(FUS.map(f => [f, ACCESS_CORS.B[
 const perFus = v => Object.fromEntries(FUS.map(f => [f, v]));
 const EN = { B: 'R', R: 'B' };
 const CAMP = { B: 'Bleu', R: 'Rouge' };
-const CORPS = { B: "1er Corps d'Armée", R: '3ème Armée InterArmes' };
+const CORPS = { B: "1er Corps d'Armée", R: "Corps d'armée rouge" };
 const PL = { B: 'bleus', R: 'rouges' };
 const ADJ = { B: 'bleu', R: 'rouge' };
 const ADJF = { B: 'bleue', R: 'rouge' };

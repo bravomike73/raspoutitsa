@@ -255,10 +255,12 @@
       const st = document.createElement('style');
       st.textContent = '#rlFlag{position:fixed;top:max(6px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));z-index:2147483000;display:grid;place-items:center;width:40px;height:28px;padding:0;border:1px solid rgba(0,0,0,.35);border-radius:5px;background:rgba(255,255,255,.9);box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:pointer;line-height:0}' +
         '#rlFlag:hover,#rlFlag:focus-visible{transform:scale(1.08);outline:none;box-shadow:0 0 0 2px #c9a227}#rlFlag svg{display:block;border-radius:2px}' +
-        'html.rlHead header{padding-right:56px!important}@media print{#rlFlag{display:none}}';
+        'html.rlHead header{padding-right:56px!important}header #rlFlag{position:static;flex:none;width:36px;height:26px;box-shadow:none}@media print{#rlFlag{display:none}}';
       document.head.appendChild(st);
-      document.body.appendChild(b);
-      if (document.querySelector('body > header')) document.documentElement.classList.add('rlHead');
+      // page joueur : le drapeau prend place dans la barre du haut, après le dernier bouton (pas de marge réservée)
+      const nb = document.querySelector('body > header #btnNew');
+      if (nb) nb.after(b);
+      else { document.body.appendChild(b); if (document.querySelector('body > header')) document.documentElement.classList.add('rlHead'); }
     }
     b.innerHTML = lang === 'en' ? US_SVG : FR_SVG;
     b.title = lang === 'en' ? 'English (NATO) — cliquer pour passer en français' : 'Français — click to switch to English (NATO)';

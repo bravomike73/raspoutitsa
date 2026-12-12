@@ -248,11 +248,11 @@ body.fr #bot .nm.on { background: rgba(16, 34, 84, .78); }
   const withP = (url, P) => { const q = PLATEAUX[P].q; return q ? url + (url.includes('?') ? '&' : '?') + q : url; };
   const MODES = {
     wargame: { sub: 'Mode wargame', note: "Cinq parties peuvent se jouer en même temps (Alpha, Bravo, Charlie, Delta, Echo).\nChacun se connecte avec l'identifiant de sa partie (BleuAlpha, RougeAlpha, ArbitreAlpha…) et son mot de passe.",
-      camps: P => [['B', 'Bleus', "1er Corps d'Armée", withP('joueur.html?camp=B', P), FLAG], ['A', 'Arbitre', "Poste de l'arbitre", withP('arbitre.html', P), SCALE], ['R', 'Rouges', '3e Armée interarmes', withP('joueur.html?camp=R', P), STAR]] },
+      camps: P => [['B', 'Bleus', "1er Corps d'Armée", withP('joueur.html?camp=B', P), FLAG], ['A', 'Arbitre', "Poste de l'arbitre", withP('arbitre.html', P), SCALE], ['R', 'Rouges', "Corps d'armée rouge", withP('joueur.html?camp=R', P), STAR]] },
     duel: { sub: 'Mode duel · arbitrage automatique', note: "Celui qui crée la partie choisit le plateau et son camp, puis transmet le code.\nSon adversaire n'a qu'à saisir ce code : il reçoit le plateau et le camp restant.",
-      camps: P => [['B', 'Bleus', "1er Corps d'Armée", withP('joueur.html?mode=duel&camp=B&nouvelle=1', P), FLAG], ['R', 'Rouges', '3e Armée interarmes', withP('joueur.html?mode=duel&camp=R&nouvelle=1', P), STAR]] },
+      camps: P => [['B', 'Bleus', "1er Corps d'Armée", withP('joueur.html?mode=duel&camp=B&nouvelle=1', P), FLAG], ['R', 'Rouges', "Corps d'armée rouge", withP('joueur.html?mode=duel&camp=R&nouvelle=1', P), STAR]] },
     solo: { sub: "Mode solo · contre l'ordinateur", note: "Choisissez votre camp, puis le chef adverse qui vous fait face.\nLa partie reste dans ce navigateur : pas besoin de connexion.",
-      camps: P => [['B', 'Bleus', "1er Corps d'Armée", `#solo/${P}/B`, FLAG], ['R', 'Rouges', '3e Armée interarmes', `#solo/${P}/R`, STAR]] },
+      camps: P => [['B', 'Bleus', "1er Corps d'Armée", `#solo/${P}/B`, FLAG], ['R', 'Rouges', "Corps d'armée rouge", `#solo/${P}/R`, STAR]] },
   };
   const $ = s => document.querySelector(s);
   let CUR = '';   // étape affichée, sous la forme du hash : wargame, wargame/suwalki, duel, duel/creer, duel/creer/ukraine, duel/rejoindre, solo, solo/suwalki
@@ -340,7 +340,7 @@ body.fr #bot .nm.on { background: rgba(16, 34, 84, .78); }
 
   // ---------------------------------------------------------------- 10 nov. : choix du bot (mode solo), pour les deux camps
   // Le joueur Bleu affronte un chef russe, le joueur Rouge un chef français. La partie est créée par la page joueur (joueur.html?mode=solo&camp=X&bot=id).
-  const PORTRAITS = { popov: 1, boris: 1, ivan: 1, svietchine: 1, toukhatchevski: 1, gerasimov: 1, tchouikov: 1, rokossovski: 1, koniev: 1, joukov: 1,
+  const PORTRAITS = { popov: 1, boris: 1, ivan: 1, svietchine: 1, toukhatchevski: 1, ogarkov: 1, tchouikov: 1, rokossovski: 1, koniev: 1, joukov: 1,
     tim: 1, bagar: 1, jeanmichel: 1, colo: 1, santo: 1, galula: 1, ardant: 1, yako: 1, beaufre: 1, foch: 1 };   // portraits/<id>.gif
   const campOf = p => /bleu/i.test(String(p.camps || '')) && !/deux/i.test(String(p.camps || '')) ? 'B' : 'R';
   const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
@@ -359,7 +359,7 @@ body.fr #bot .nm.on { background: rgba(16, 34, 84, .78); }
     const BC = pc === 'B' ? 'R' : 'B', FR = BC === 'B', chefs = FR ? 'chefs français' : 'chefs russes';
     const r = document.documentElement.style; r.setProperty('--zoom-x', FR ? (innerWidth <= 720 ? '20%' : '14%') : (innerWidth <= 720 ? '80%' : '86%')); r.setProperty('--zoom-y', '42%');
     document.body.classList.add('bot'); document.body.classList.toggle('fr', FR);
-    $('#botS').textContent = (pc === 'B' ? "Vous commandez le 1er Corps d'Armée" : 'Vous commandez la 3e Armée interarmes') + ' · ' + PLATEAUX[P].n + ' · du plus faible au plus fort';
+    $('#botS').textContent = (pc === 'B' ? "Vous commandez le 1er Corps d'Armée" : "Vous commandez le Corps d'armée rouge") + ' · ' + PLATEAUX[P].n + ' · du plus faible au plus fort';
     const all = (typeof RASP_BOT_PROFILS !== 'undefined' ? RASP_BOT_PROFILS : []).filter(p => campOf(p) === BC).sort((a, b) => a.rang - b.rang);
     const bots = all.map(p => ({ id: p.id, nom: p.nom, desc: p.desc, niv: +p.niveau || 0 }));
     bots.push({ id: '?', nom: 'Adversaire surprise', desc: `Un des ${chefs}, tiré au hasard. Vous ne saurez lequel qu'à la fin de la partie.`, niv: 0 });

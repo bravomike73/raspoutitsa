@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Raspoutitsa – Poste du CMI</title>
-<script src="langue-en.js?v=202612111500"></script><script src="langue.js?v=202612111500"></script>
+<script src="langue-en.js?v=202612111500"></script><script src="langue.js?v=202612121400"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -39,8 +39,12 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; tex
 /* bandeau */
 header { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; white-space: nowrap; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
 #saveInfo { flex: 0 1 auto; min-width: 0; }
+/* 12 déc. : barre sur une ligne — boutons resserrés, nom du bot sur deux lignes s'il est long */
+header { column-gap: 10px; }
+header button.ico { padding: 3px 6px; }
+#netState { white-space: normal; max-width: 17em; line-height: 1.15; text-align: right; text-wrap: balance; }
 header h1 { margin: 0; font-size: 16px; letter-spacing: .02em; }
-.hstat { display: flex; gap: 12px; flex-wrap: nowrap; font-size: 12.5px; flex: none; }   /* jamais rognée : PC, BSC, DIV+, POW, AAE, ALAT et FS restent visibles (7 nov.) */
+.hstat { display: flex; gap: 10px; flex-wrap: nowrap; font-size: 12.5px; flex: none; }   /* jamais rognée : PC, BSC, DIV+, POW, AAE, ALAT et FS restent visibles (7 nov.) */
 .hstat b { font-weight: 600; }
 .gauge { display: inline-flex; gap: 2px; vertical-align: -1px; margin-left: 3px; }
 .gauge i { width: 9px; height: 11px; border-radius: 2px; background: var(--accent); display: inline-block; }
@@ -1738,7 +1742,7 @@ function panelHist(p) {
 // ------------------------------------------------------------------ bandeau et frise
 function header() {
   document.body.className = S.camp;
-  $('#hCamp').replaceChildren(el('span', { class: 'chip ' + S.camp, title: S.camp === 'B' ? "1er Corps d'Armée" : '3e Armée InterArmes', text: S.camp === 'B' ? 'Bleus' : 'Rouges' }));
+  $('#hCamp').replaceChildren(el('span', { class: 'chip ' + S.camp, title: S.camp === 'B' ? "1er Corps d'Armée" : "Corps d'armée rouge", text: S.camp === 'B' ? 'Bleus' : 'Rouges' }));
   const st = $('#hStat'); st.replaceChildren();
   st.append(el('span', {}, el('b', { text: S.phase === 'deploy' ? 'Déploiement' : `Tour ${S.turn}` }), S.phase === 'sent' ? ' · en attente du compte rendu' : ''));
   if (S.phase === 'deploy') return;
@@ -1961,7 +1965,8 @@ function refresh() {
 }
 // ------------------------------------------------------------------ échanges automatiques avec l'arbitre (Firebase)
 const NET = { camp: null, conn: false, crs: {}, session: undefined };
-const netLabel = () => { const n = $('#netState'); if (n && RN.mode === 'solo') { n.textContent = soloLabel(); n.style.color = 'var(--ok)'; return; } if (n) { n.textContent = (RN.mode === 'duel' ? `Duel ${RN.room || ''}${DU.membres && !(DU.membres.B && DU.membres.R) ? ' · adversaire attendu' : ''} · ` : RN.partie ? `Wargame ${RN.nomPartie(RN.partie)} · ` : '') + (NET.conn ? '● Connecté' : '● Connexion perdue'); n.style.color = NET.conn ? 'var(--ok)' : 'var(--err)'; } };
+const netLabel = () => { const n = $('#netState'); if (n && RN.mode === 'solo') { n.textContent = soloLabel().replace(/-/g, '\u2011');   // trait d'union insécable : le nom du bot ne se coupe pas en deux (12 déc.)
+ n.style.color = 'var(--ok)'; return; } if (n) { n.textContent = (RN.mode === 'duel' ? `Duel ${RN.room || ''}${DU.membres && !(DU.membres.B && DU.membres.R) ? ' · adversaire attendu' : ''} · ` : RN.partie ? `Wargame ${RN.nomPartie(RN.partie)} · ` : '') + (NET.conn ? '● Connecté' : '● Connexion perdue'); n.style.color = NET.conn ? 'var(--ok)' : 'var(--err)'; } };
 // envoi d'un message : renvoie false si rien n'est parti ; le message reste alors à l'écran pour le secours
 async function netSend(kind, turn, text) {
   const fail = why => { showMsg('Message non envoyé', `${why} Rétablissez la connexion puis cliquez à nouveau, ou copiez ce message pour l'arbitre.`, text); return false; };
@@ -2188,7 +2193,7 @@ async function soloBoot() {
   if (info && info.id && (info.camp || 'B') === SO.camp) { SO.info = info; netEnter(SO.camp); return; }
   location.replace('index.html#solo/' + PROUTE + '/' + SO.camp);
 }
-const SOLO_PORTRAITS = { popov: 1, boris: 1, ivan: 1, svietchine: 1, toukhatchevski: 1, gerasimov: 1, tchouikov: 1, rokossovski: 1, koniev: 1, joukov: 1 };   // portraits/<id>.gif (sans portrait : étoile rouge pour un russe, cocarde pour un français)
+const SOLO_PORTRAITS = { popov: 1, boris: 1, ivan: 1, svietchine: 1, toukhatchevski: 1, ogarkov: 1, tchouikov: 1, rokossovski: 1, koniev: 1, joukov: 1 };   // portraits/<id>.gif (sans portrait : étoile rouge pour un russe, cocarde pour un français)
 function soloLobby(msg) {
   document.documentElement.classList.add('noGame');
   document.body.className = ''; const st = $('#stage'); st.replaceChildren();
